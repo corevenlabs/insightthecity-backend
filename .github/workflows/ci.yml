@@ -16,3 +16,34 @@ jobs:
       - run: node scripts/check-node-version.cjs
       - run: npm ci
       - run: npm test
+  featured-news-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: itc_crm_test
+          POSTGRES_USER: itc_test
+          POSTGRES_PASSWORD: isolated_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U itc_test -d itc_crm_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_DATABASE: itc_crm_test
+      DB_USER: itc_test
+      DB_PASSWORD: isolated_ci_only
+      DB_SSL: 'false'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+      - name: Verify featured article schedules without real push, WordPress, or payment calls
+        run: node --test tests/featured-news-push.integration.js

@@ -118,7 +118,7 @@ test('panel campaigns reach only opted-in people, respect limits and track opens
       assert.equal(second.status, 'sent');
       assert.equal(second.recipients, 0);
       assert.equal(sent.length, 0);
-      await db.query("UPDATE push_messages SET sent_at=NOW()-INTERVAL '13 hours' WHERE campaign_id IS NOT NULL");
+      await db.query("UPDATE push_messages SET sent_at=NOW()-INTERVAL '25 hours' WHERE campaign_id IS NOT NULL");
     });
 
     await t.test('scheduled campaigns wait for their time and can be edited until then', async () => {
@@ -136,7 +136,7 @@ test('panel campaigns reach only opted-in people, respect limits and track opens
       assert.deepEqual(sent.map((m) => m.to), [token('member')]);
       assert.equal((await campaigns.get(scheduled.id)).status, 'sent');
       sent.length = 0;
-      await db.query("UPDATE push_messages SET sent_at=NOW()-INTERVAL '13 hours' WHERE campaign_id IS NOT NULL");
+      await db.query("UPDATE push_messages SET sent_at=NOW()-INTERVAL '25 hours' WHERE campaign_id IS NOT NULL");
     });
 
     await t.test('outages are retried, opt-outs are honored and dead devices are removed', async () => {
@@ -163,7 +163,7 @@ test('panel campaigns reach only opted-in people, respect limits and track opens
 
     await t.test('canceling stops pending recipients; drafts can be deleted', async () => {
       await db.query("INSERT INTO push_tokens(token,user_id,platform) VALUES($1,$2,'ios')", [token('member2'), ids.member]);
-      await db.query("UPDATE push_messages SET sent_at=NOW()-INTERVAL '13 hours' WHERE campaign_id IS NOT NULL");
+      await db.query("UPDATE push_messages SET sent_at=NOW()-INTERVAL '25 hours' WHERE campaign_id IS NOT NULL");
       const campaign = await campaigns.create(base, admin);
       await db.query("UPDATE push_campaigns SET status='scheduled', scheduled_at=NOW() WHERE id=$1", [campaign.id]);
       await campaigns.start(campaign.id);

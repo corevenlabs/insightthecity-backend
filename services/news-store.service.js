@@ -44,8 +44,8 @@ async function saveList(section, posts, { first = false, last = false } = {}) {
   }
 }
 
-async function savePost(post) {
-  await upsert(db, [post]);
+async function savePost(post, client = db) {
+  await upsert(client, [post]);
 }
 
 async function removePost(id) {

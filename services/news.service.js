@@ -248,4 +248,15 @@ async function getNews(id) {
   }
 }
 
-module.exports = { listNews, getNews, SECTIONS };
+// Strict source for outbound notifications: a stale local fallback must never trigger an alert.
+async function featuredNewsPosts() {
+  const response = await wordpressGet('/posts', { params: {
+    categories: 2819, status: 'publish', per_page: 100, orderby: 'date', order: 'desc', _embed: 1,
+  } }, isPostList);
+  return response.data.map(post => ({
+    article: toArticle(post), categories: post.categories,
+    publishedAt: typeof post.date_gmt === 'string' ? `${post.date_gmt.replace(/Z$/, '')}Z` : null,
+    status: post.status,
+  }));
+}
+module.exports = { listNews, getNews, SECTIONS, featuredNewsPosts };
