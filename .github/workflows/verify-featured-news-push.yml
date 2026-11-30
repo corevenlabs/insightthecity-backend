@@ -37,11 +37,20 @@ jobs:
           node scripts/verify-featured-news-push.cjs
       - name: Verify the existing periodic worker without modifying it
         run: |
-          gcloud scheduler jobs list --location=us-east1 --project=itc-developer-502721 --format=json > /tmp/news-push-jobs.json
-          python3 - <<'PY'
-          import json
-          rows=json.load(open('/tmp/news-push-jobs.json'))
-          workers=[r for r in rows if r.get('httpTarget',{}).get('uri')=='https://itc-backend-1031252664334.us-east1.run.app/api/payment/launch/retry-emails']
-          print(json.dumps([{'name':r['name'],'schedule':r.get('schedule'),'timeZone':r.get('timeZone'),'state':r.get('state'),'lastAttemptTime':r.get('lastAttemptTime')} for r in workers],indent=2))
-          if not any(r.get('state')=='ENABLED' for r in workers): raise SystemExit('No active periodic worker found; verify scheduler before relying on the news slots.')
-          PY
+          python3 - <<'PYVERIFY'
+          import subprocess,json
+          target='https://itc-backend-1031252664334.us-east1.run.app/api/payment/launch/retry-emails'
+          result=subprocess.run(['gcloud','scheduler','jobs','list','--location=us-east1','--project=itc-developer-502721','--format=json'],capture_output=True,text=True)
+          if result.returncode==0:
+              workers=[r for r in json.loads(result.stdout) if r.get('httpTarget',{}).get('uri')==target]
+              print(json.dumps([{'name':r['name'],'schedule':r.get('schedule'),'timeZone':r.get('timeZone'),'state':r.get('state'),'lastAttemptTime':r.get('lastAttemptTime')} for r in workers],indent=2))
+              if not any(r.get('state')=='ENABLED' for r in workers): raise SystemExit('No active periodic worker found.')
+          else:
+              # Existing deployer can read request logs without requiring broader scheduler IAM permissions.
+              query='resource.type="cloud_run_revision" AND resource.labels.service_name="itc-backend" AND httpRequest.requestUrl="'+target+'" AND httpRequest.userAgent:"Google-Cloud-Scheduler"'
+              logs=subprocess.run(['gcloud','logging','read',query,'--project=itc-developer-502721','--freshness=2h','--limit=30','--format=json'],check=True,capture_output=True,text=True)
+              rows=json.loads(logs.stdout)
+              requests=[{'timestamp':r.get('timestamp'),'status':r.get('httpRequest',{}).get('status')} for r in rows]
+              print(json.dumps({'verification':'existing scheduler request logs','recentRequests':requests},indent=2))
+              if len([r for r in requests if r['status']==200])<2: raise SystemExit('Not enough successful recent scheduled worker executions to confirm operation.')
+          PYVERIFY
