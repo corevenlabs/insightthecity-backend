@@ -33,6 +33,10 @@ const BASE_SELECT = `
 `;
 
 async function saveMemberBenefit(client, id, data) {
+  if(data.drop_offer!==undefined){
+    const offer=require('./drop-offer').normalize(data.drop_offer);
+    await client.query('UPDATE experiences SET drop_offer=$2::jsonb WHERE id=$1',[id,offer===null?null:JSON.stringify(offer)]);
+  }
   await require("./external-benefit-link").saveSchedule(client,id,data);
   if (data.is_itc_recommended !== undefined) {
     await client.query('UPDATE experiences SET is_itc_recommended=$2 WHERE id=$1', [id, data.is_itc_recommended]);
@@ -95,6 +99,10 @@ async function saveMemberBenefit(client, id, data) {
       data.coupon_ends_at !== undefined, data.coupon_ends_at ?? null,
       data.coupon_active === undefined ? null : Boolean(data.coupon_active)]);
   }
+  const protectedDrop = await client.query(`SELECT e.*,
+    (SELECT json_agg(item) FROM experience_includes WHERE experience_id=e.id) AS includes
+    FROM experiences e WHERE e.id=$1 AND (e.drop_offer->>'enabled')='true'`,[id]);
+  if (protectedDrop.rows?.[0]) require('./drop-offer').assertPublicFields(protectedDrop.rows[0].drop_offer, protectedDrop.rows[0]);
 }
 
 async function replaceIncludes(client, experienceId, includes) {
@@ -117,7 +125,9 @@ async function list({ section, publishedOnly, sort, order, start, end, filter } 
   if (publishedOnly) where.push(`e.is_published = TRUE`);
   if (section) {
     params.push(section);
-    where.push(`e.section = $${params.length}`);
+    where.push(section==='drops'
+      ? `(e.section = $${params.length} OR (e.drop_offer->>'enabled')='true')`
+      : `e.section = $${params.length}`);
   }
   if (filter?.category) {
     params.push(filter.category);
