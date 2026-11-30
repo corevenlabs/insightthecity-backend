@@ -22,6 +22,8 @@ function serialize(row, options = {}) {
     : couponAvailable === 0 ? 'sold_out'
     : couponAvailable !== null && couponAvailable <= Number(row.coupon_low_stock || 0) ? 'low_stock' : 'available';
   const record = {
+    drop: require("../services/drop-offer").publicOffer(row.drop_offer),
+    ...(options.staff === true ? {dropOffer:row.drop_offer??null}:{}),
     id: row.id,
     title: row.title,
     category: row.category,
@@ -81,6 +83,7 @@ function serialize(row, options = {}) {
 // Forma de la API -> columnas del service.
 function deserialize(body) {
   return {
+    drop_offer: body.dropOffer,
     id: body.id,
     title: body.title,
     category: body.tags?.length ? normalizeTags(body.tags)[0] : body.category,
@@ -171,6 +174,7 @@ function validateLocation(body) {
 }
 
 function validateMemberBenefit(body, requireBenefit) {
+  if(body.dropOffer!==undefined)try{require('../services/drop-offer').normalize(body.dropOffer);}catch(e){return e.message;}
   const privacyError = privateBenefits.validation(body);
   if (privacyError) return privacyError;
   const externalDatesError = externalLinks.validation(body);
@@ -258,6 +262,7 @@ const getExperience = async (req, res, next) => {
     if (!row) return res.status(404).json({ success: false, message: "No encontrado" });
     const lang = contentLanguage.requestLanguage(req);
     const record = await contentLanguage.experience(serialize(row,{staff:Boolean(req.admin)}), lang);
+    if(req.admin&&row.drop_offer?.enabled)record.dropStats=await require('../services/drop-redemptions').stats(row);
     res.vary("Authorization");
     res.json(req.admin ? record : privateBenefits.codeFor(row) ? privateBenefits.memberRecord(row,record,req.benefitMember,lang) : externalLinks.publicView(record,lang));
   } catch (err) {

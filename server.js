@@ -91,6 +91,7 @@ app.use("/api/chat", chatRouter)
 app.use("/api/places", placesRouter)
 app.use("/api/payment", paymentRoutes);
 app.use("/api/payment/launch", require("./routes/membership-launch.routes"));
+app.use(require('./routes/drops.routes'));
 app.use("/api/experiences", experiencesRouter);
 app.use("/api/experience-drafts", require("./routes/experience-drafts.routes"));
 app.use("/api/auth", authRouter);
