@@ -10,7 +10,7 @@ const DIGEST_FROM_HOUR = 10;
 const MAX_SAVED = 300;
 const MAX_REMINDERS_PER_DAY = 2;
 const CANDIDATES_PER_RUN = 300;
-const KINDS = ['saved_reminders', 'new_experiences'];
+const KINDS = ['saved_reminders', 'new_experiences', 'featured_ny_news', 'featured_ny_plans'];
 const SAVED_SYNC = `u.push_saved_reminders AND EXISTS (SELECT 1 FROM push_automations a WHERE a.kind='saved_reminders' AND a.enabled)
   AND EXISTS (SELECT 1 FROM push_tokens t WHERE t.user_id=u.id)`;
 
@@ -45,16 +45,16 @@ async function syncSaved(userId, body = {}) {
 }
 
 async function settings() {
-  const rows = (await db.query(`SELECT a.kind, a.enabled, a.updated_at, (SELECT name FROM admins WHERE id=a.updated_by) AS updated_by_name
+  const rows = (await db.query(`SELECT a.kind, a.enabled, a.updated_at, a.enabled_since, a.last_checked_at, a.last_error, (SELECT name FROM admins WHERE id=a.updated_by) AS updated_by_name
     FROM push_automations a ORDER BY a.kind`)).rows;
-  return Object.fromEntries(rows.map((row) => [row.kind, { enabled: row.enabled, updatedAt: row.updated_at, updatedBy: row.updated_by_name }]));
+  return Object.fromEntries(rows.map((row) => [row.kind, { enabled: row.enabled, updatedAt: row.updated_at, updatedBy: row.updated_by_name, enabledSince: row.enabled_since, lastCheckedAt: row.last_checked_at, lastError: row.last_error }]));
 }
 
 async function setSetting(kind, enabled, admin) {
   if (!KINDS.includes(kind)) throw fail('Automatización no válida');
   if (typeof enabled !== 'boolean') throw fail('El valor debe ser verdadero o falso');
-  await db.query(`INSERT INTO push_automations(kind, enabled, updated_by, updated_at) VALUES($1,$2,$3,NOW())
-    ON CONFLICT(kind) DO UPDATE SET enabled=EXCLUDED.enabled, updated_by=EXCLUDED.updated_by, updated_at=NOW()`, [kind, enabled, admin.id]);
+  await db.query(`INSERT INTO push_automations(kind, enabled, updated_by, updated_at,enabled_since) VALUES($1,$2,$3,NOW(),CASE WHEN $2 THEN NOW() END)
+    ON CONFLICT(kind) DO UPDATE SET enabled=EXCLUDED.enabled, updated_by=EXCLUDED.updated_by, updated_at=NOW(), enabled_since=CASE WHEN EXCLUDED.enabled AND NOT push_automations.enabled THEN NOW() ELSE push_automations.enabled_since END`, [kind, enabled, admin.id]);
   return settings();
 }
 
@@ -163,6 +163,15 @@ async function run(now = new Date()) {
   if (enabled.new_experiences && hour >= DIGEST_FROM_HOUR) {
     result.digest = await newExperiencesDigest();
     if (result.digest) await campaigns.runDue({ campaignId: result.digest.campaign, budgetMs: 60_000 });
+  }
+  // Each section has one narrow NY-time slot. Failures retry inside the same hour only.
+  for (const kind of ['featured_ny_news', 'featured_ny_plans']) {
+    if (!enabled[kind]) continue;
+    try {
+      const queued = await require('./featured-news-push.service').queue(kind, now);
+      result[kind] = queued;
+      if (queued) await campaigns.runDue({ campaignId: queued.campaign, budgetMs: 60_000 });
+    } catch (error) { console.error('[featured-news-push]', kind, error?.code || 'unavailable'); result[kind] = { retry: true }; }
   }
   return result;
 }

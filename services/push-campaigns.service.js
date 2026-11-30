@@ -11,6 +11,8 @@ const NAME_MAX = 120;
 const MAX_SCHEDULE_DAYS = 60;
 // Nobody gets more than one campaign in this window, even if several are sent.
 const FREQUENCY_HOURS = 12;
+const DAILY_LIMIT = 2;
+const NEWS_AUTOMATIONS = ['featured_ny_news', 'featured_ny_plans'];
 const CLAIM_SIZE = 50;
 const EXPO_BATCH = 100;
 const PROMOTIONS_CHANNEL = 'promotions';
@@ -60,17 +62,22 @@ const eligible = (segment, language) => `FROM users u
 const RECENTLY_NOTIFIED = `EXISTS (SELECT 1 FROM push_messages m WHERE m.user_id=u.id AND m.campaign_id IS NOT NULL
     AND m.status='sent' AND m.sent_at > NOW()-make_interval(hours=>${FREQUENCY_HOURS}))`;
 
+// Pending recipients reserve a daily slot too, so simultaneous campaigns cannot overbook it.
+const DAILY_FULL = `(SELECT COUNT(*) FROM push_messages m WHERE m.user_id=u.id AND m.campaign_id IS NOT NULL
+  AND (m.status='pending' OR (m.status='sent' AND (m.sent_at AT TIME ZONE 'America/New_York')::date
+    = (NOW() AT TIME ZONE 'America/New_York')::date))) >= ${DAILY_LIMIT}`;
+
 async function audience({ audience: segment = 'all', language = 'all' } = {}) {
   if (!AUDIENCES.has(segment) || !LANGUAGE_FILTERS.has(language)) throw fail('Audiencia no válida');
-  const row = (await db.query(`SELECT COUNT(*)::int AS eligible, COUNT(*) FILTER (WHERE NOT ${RECENTLY_NOTIFIED})::int AS available
+  const row = (await db.query(`SELECT COUNT(*)::int AS eligible, COUNT(*) FILTER (WHERE NOT ${RECENTLY_NOTIFIED} AND NOT (${DAILY_FULL}))::int AS available
     ${eligible('$1', '$2')}`, [segment, language])).rows[0];
   const totals = (await db.query(`SELECT COUNT(*) FILTER (WHERE push_promotions)::int AS opted_in,
       COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM push_tokens t WHERE t.user_id=users.id))::int AS with_devices
     FROM users WHERE is_active`)).rows[0];
-  return { eligible: row.eligible, available: row.available, optedIn: totals.opted_in, withDevices: totals.with_devices, frequencyHours: FREQUENCY_HOURS };
+  return { eligible: row.eligible, available: row.available, optedIn: totals.opted_in, withDevices: totals.with_devices, frequencyHours: FREQUENCY_HOURS, dailyLimit: DAILY_LIMIT };
 }
 
-const FIELDS = `c.id, c.name, c.automation, c.copy, c.url, c.audience, c.language, c.status, c.scheduled_at, c.started_at, c.finished_at,
+const FIELDS = `c.id, c.name, c.automation, c.news_post_id, c.news_expires_at, c.copy, c.url, c.audience, c.language, c.status, c.scheduled_at, c.started_at, c.finished_at,
   c.recipients, c.created_at, c.updated_at,
   (SELECT name FROM admins WHERE id=c.created_by) AS created_by_name,
   (SELECT name FROM admins WHERE id=c.scheduled_by) AS scheduled_by_name,
@@ -100,6 +107,7 @@ async function create(input, admin) {
 }
 
 async function update(id, input, admin) {
+  if (NEWS_AUTOMATIONS.includes((await get(id)).automation)) throw fail('Las noticias automáticas se gestionan desde sus interruptores y desde WordPress.',409);
   const data = await validate(input);
   const row = (await db.query(`UPDATE push_campaigns SET name=$2, copy=$3, url=$4, audience=$5, language=$6, updated_by=$7, updated_at=NOW()
     WHERE id=$1 AND status IN ('draft','scheduled') RETURNING id`,
@@ -137,6 +145,7 @@ async function testSend(input, admin) {
 }
 
 async function schedule(id, { sendAt } = {}, admin) {
+  if (NEWS_AUTOMATIONS.includes((await get(id)).automation)) throw fail('Las noticias automáticas tienen su propio horario.',409);
   let when = null;
   if (sendAt != null) {
     when = new Date(sendAt);
@@ -162,17 +171,24 @@ async function cancel(id) {
 
 // Turns a due campaign into one outbox row per recipient. One statement, so a crash cannot leave it half started.
 async function start(id) {
-  const row = (await db.query(`WITH c AS (
-      SELECT id, audience, language FROM push_campaigns WHERE id=$1 AND status='scheduled' AND scheduled_at<=NOW() FOR UPDATE
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('push-campaign-recipients'))");
+    const row = (await client.query(`WITH c AS (
+      SELECT id, audience, language, automation FROM push_campaigns WHERE id=$1 AND status='scheduled' AND scheduled_at<=NOW() FOR UPDATE
     ), recipients AS (
       INSERT INTO push_messages(user_id, kind, dedupe_key, campaign_id)
       SELECT u.id, 'campaign', 'campaign:' || c.id || ':' || u.id, c.id
-      ${eligible('c.audience', 'c.language').replace('FROM users u', 'FROM c CROSS JOIN users u')} AND NOT ${RECENTLY_NOTIFIED}
+      ${eligible('c.audience', 'c.language').replace('FROM users u', 'FROM c CROSS JOIN users u')} AND NOT (${DAILY_FULL})
+      AND (c.automation IN ('featured_ny_news','featured_ny_plans') OR NOT ${RECENTLY_NOTIFIED})
       ON CONFLICT(dedupe_key) DO NOTHING RETURNING 1
     )
     UPDATE push_campaigns p SET status='sending', started_at=NOW(), updated_at=NOW(), recipients=(SELECT COUNT(*) FROM recipients)
     FROM c WHERE p.id=c.id RETURNING p.id, p.recipients`, [id])).rows[0];
-  return row || null;
+    await client.query('COMMIT');
+    return row || null;
+  } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
 }
 
 async function claim(campaignId) {
@@ -248,6 +264,20 @@ async function processCampaign(campaignId, deadline) {
   while (Date.now() < deadline) {
     const campaign = (await db.query("SELECT * FROM push_campaigns WHERE id=$1 AND status='sending'", [campaignId])).rows[0];
     if (!campaign) break;
+    const news = require('./featured-news-push.service');
+    if (news.isNews(campaign)) {
+      let invalid;
+      try { invalid = await news.validateDelivery(campaign); }
+      catch {
+        await db.query("UPDATE push_messages SET next_attempt_at=NOW()+INTERVAL '10 minutes',error_code='news_source_unavailable',locked_at=NULL WHERE campaign_id=$1 AND status='pending'",[campaignId]);
+        break;
+      }
+      if (invalid) {
+        await db.query("UPDATE push_messages SET status='skipped',error_code=$2,locked_at=NULL WHERE campaign_id=$1 AND status='pending'",[campaignId,invalid]);
+        await db.query("UPDATE push_campaigns SET status='canceled',finished_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='sending'",[campaignId]);
+        break;
+      }
+    }
     const messages = await claim(campaignId);
     if (!messages.length) break;
     sent += await deliverBatch(campaign, messages);
@@ -283,6 +313,6 @@ async function recordOpen(userId, campaignId) {
 }
 
 module.exports = {
-  TITLE_MAX, BODY_MAX, FREQUENCY_HOURS, PROMOTIONS_CHANNEL,
+  TITLE_MAX, BODY_MAX, FREQUENCY_HOURS, DAILY_LIMIT, PROMOTIONS_CHANNEL,
   validate, audience, list, get, create, update, remove, render, testSend, schedule, cancel, start, runDue, recordOpen,
 };
