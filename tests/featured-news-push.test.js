@@ -17,7 +17,10 @@ test('featured AND section are required; future, historic, stale and private art
 test('news links open the existing detail with the correct section and no external destination',()=>{
  for(const kind of Object.keys(news.SPECS)){const route=news.route(123,kind);assert.match(route,/^\/news-detail\?id=123&source=/);const p=new URL('https://app.test'+route).searchParams;assert.equal(p.get('source'),news.SPECS[kind].section);assert.equal(p.get('section'),news.SPECS[kind].label);assert.match(route,/^\/(club|profile|home|experience-detail|news-detail)(\?[A-Za-z0-9_=&%.-]*)?$/);}
 });
-test('three-language copy uses article content and fits existing push limits',async()=>{
- const copy=await news.copyFor({title:'Título '.repeat(25),excerpt:'Texto '.repeat(100)},async(record,language)=>({...record,title:language+' '+record.title}));
- for(const lang of ['es','en','pt']){assert.ok(copy[lang].title.startsWith(lang));assert.ok([...copy[lang].title].length<=60);assert.ok([...copy[lang].body].length<=180);}
+test('three-language copy rewrites long excerpts without changing the article',async()=>{
+ const article={title:'Título '.repeat(25),excerpt:'Texto '.repeat(100)};
+ const original={...article};
+ const copy=await news.copyFor(article,async(record,language)=>({...record,title:language+' '+record.title}),async()=>Object.fromEntries(['es','en','pt'].map(lang=>[lang,{title:lang+' Noticia breve',body:'Resumen completo.'}])));
+ for(const lang of ['es','en','pt']){assert.ok(copy[lang].title.startsWith(lang));assert.ok([...copy[lang].title].length<=50);assert.ok([...copy[lang].body].length<=140);assert.doesNotMatch(copy[lang].title+copy[lang].body,/…/);}
+ assert.deepEqual(article,original);
 });
