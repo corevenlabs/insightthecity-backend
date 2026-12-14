@@ -2,15 +2,13 @@ const db = require('../config/db');
 const source = require('./news.service');
 const store = require('./news-store.service');
 const contentLanguage = require('./content-language.service');
+const { conciseCopy } = require('./news-push-copy');
 const ZONE = 'America/New_York';
 const SPECS = {
   featured_ny_news: { section: 'ny-al-dia', category: 58, hour: 11, label: 'NY al día' },
   featured_ny_plans: { section: 'que-hacer', category: 84, hour: 16, label: 'QUÉ HACER EN NEW YORK' },
 };
 const isNews = campaign => Boolean(SPECS[campaign?.automation]);
-const trim = (text, max) => [...String(text || '').replace(/\s+/g, ' ').trim()].length > max
-  ? [...String(text).replace(/\s+/g, ' ').trim()].slice(0, max - 1).join('').trimEnd() + '…'
-  : String(text || '').replace(/\s+/g, ' ').trim();
 function localTime(now) {
   return Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(x => [x.type, x.value]));
 }
@@ -31,15 +29,15 @@ function eligiblePost(post, kind, since, now = new Date()) {
     && Number.isFinite(time) && time > new Date(since).getTime() && time <= now.getTime()
     && time >= now.getTime() - 48 * 3600_000);
 }
-async function copyFor(article, translator = contentLanguage.article) {
+async function copyFor(article, translator = contentLanguage.article, generate) {
   const copy = {};
   const fallback = { es: 'Toca para leer la noticia en la app.', en: 'Tap to read the article in the app.', pt: 'Toque para ler a notícia no app.' };
   for (const language of ['es', 'en', 'pt']) {
     const text = await translator({ title: article.title, excerpt: article.excerpt || '' }, language);
     if (typeof text?.title !== 'string' || !text.title.trim()) throw Object.assign(new Error('Article translation unavailable'), {code:'news_translation_unavailable'});
-    copy[language] = { title: trim(text.title, 60), body: trim(text.excerpt, 180) || fallback[language] };
+    copy[language] = { title: text.title, body: text.excerpt || fallback[language] };
   }
-  return copy;
+  return conciseCopy(copy, generate);
 }
 // One shared fresh response; never use the stale WordPress fallback for outbound alerts.
 function createService({ fetchPosts = () => source.featuredNewsPosts(), translator = contentLanguage.article } = {}) {
