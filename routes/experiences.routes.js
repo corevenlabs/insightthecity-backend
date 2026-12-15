@@ -19,6 +19,13 @@ router.get("/tags", require('../middleware/staff').requireStaff('admin','editor'
   try { res.json(await require("../services/experiences.service").listTags()); }
   catch (err) { next(err); }
 });
+// Administrative ordering uses a separate route; public catalog responses stay unchanged.
+router.get('/order', require('../middleware/staff').requireStaff('admin'), async (req,res,next) => {
+  try { res.set('Cache-Control','no-store'); res.vary('Authorization'); res.json(await require('../services/experience-order.service').get(req.query.scope || 'benefits')); } catch(error) { next(error); }
+});
+router.put('/order', require('../middleware/staff').requireStaff('admin'), async (req,res,next) => {
+  try { res.json(await require('../services/experience-order.service').save(req.body)); } catch(error) { next(error); }
+});
 router.get("/:id", async (req,res,next)=> { try { if(req.query.view === "admin") return requireAuth(req,res,next); const row=await require("../services/experiences.service").getById(req.params.id); if(row && !row.is_published) return requireAuth(req,res,next); next(); } catch(e){next(e);} }, getExperience);
 
 // Linked partner drafts cannot bypass the final administrator review through generic endpoints.
