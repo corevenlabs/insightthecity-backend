@@ -50,3 +50,8 @@ jobs:
 
       - name: Verify administrator ordering without production data
         run: node --test tests/experience-order.integration.js
+
+      - name: Verify Drop expiry and existing redemption flows without production data
+        run: |
+          node --test tests/drop-publication-expiry.integration.js
+          node --test tests/drop-lifecycle.integration.js

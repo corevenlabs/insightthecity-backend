@@ -21,3 +21,13 @@ test('private Drop codes cannot be copied into any public experience field',()=>
  for(const key of ['title','description','recommendation','member_benefit','card_benefit','includes','tags'])assert.throws(()=>offer.assertPublicFields(d,{[key]:['Use SECRET30']}));
  assert.doesNotThrow(()=>offer.assertPublicFields(d,{title:'Regular business',description:'See the offer with your membership'}));
 });
+
+test('existing Drops stay published by default; only explicit withdrawal retires them at the end',()=>{
+ const expiry=require('../services/drop-publication-expiry');
+ const legacy=offer.normalize(config());assert.equal(legacy.afterEnd,undefined);assert.equal(expiry.shouldWithdraw(legacy,end),false);
+ const keep=offer.normalize(config({afterEnd:'keep'}));assert.equal(expiry.shouldWithdraw(keep,end),false);
+ const retire=offer.normalize(config({afterEnd:'unpublish'}));assert.equal(expiry.shouldWithdraw(retire,end-1),false);assert.equal(expiry.shouldWithdraw(retire,end),true);assert.equal(expiry.shouldWithdraw({...retire,enabled:false},end),false);
+ assert.throws(()=>offer.normalize(config({afterEnd:'delete'})),e=>e.status===400);
+ assert.equal(offer.version(legacy),offer.version(retire),'editorial policy alone must not invalidate existing QR or links');
+ assert.doesNotMatch(JSON.stringify(offer.publicOffer(retire,start)),/afterEnd/);
+});

@@ -18,6 +18,7 @@ function snapshot(rows, scope, now = Date.now()) {
   return { scope, revision, scopes: SCOPES, items: selected.map((r, index) => ({ id: r.id, title: r.title, image: r.image, region: r.region, sortOrder: r.sort_order, position: index + 1, sections: Object.keys(SCOPES).filter(k => k !== 'all' && inScope(r, k, now)).map(k => SCOPES[k]) })) };
 }
 async function rows(client) {
+  await require('./drop-publication-expiry').run(client);
   const result = await client.query("SELECT id,title,image_url AS image,region,section,access,is_featured,is_itc_recommended,sort_order,updated_at,ends_at,drop_offer FROM experiences WHERE is_published=TRUE AND COALESCE(section,'') NOT IN ('guias','guides') ORDER BY sort_order ASC,id ASC LIMIT 5001");
   if (result.rows.length > 5000) throw fail(409, 'El catálogo supera el tamaño permitido para ordenar en una sola operación.');
   return result.rows;
