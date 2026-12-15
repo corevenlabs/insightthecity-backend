@@ -8,6 +8,7 @@ function hashToken(token) {
 }
 
 async function issue(experienceId, userId) {
+  await require('./drop-publication-expiry').run();
   const client = await db.connect();
   try {
     await client.query('BEGIN');
@@ -82,6 +83,7 @@ async function issue(experienceId, userId) {
 }
 
 async function reservation(experienceId, userId) {
+  await require('./drop-publication-expiry').run();
   const { rows } = await db.query(`SELECT EXISTS (
     SELECT 1 FROM benefit_redemptions r JOIN experiences e ON e.id = r.experience_id
     JOIN users u ON u.id = r.user_id
@@ -152,6 +154,7 @@ async function adminDashboard({ region, state: stateFilter, q, from, to } = {}) 
 }
 
 async function find(token) {
+  await require('./drop-publication-expiry').run();
   const { rows } = await db.query(
     `SELECT r.id, r.created_at, r.expires_at, r.redeemed_at, r.revoked_at,
             e.title, e.location, e.member_benefit, e.member_benefit_details, e.benefit_instructions,
@@ -165,6 +168,7 @@ async function find(token) {
 }
 
 async function redeem(token) {
+  await require('./drop-publication-expiry').run();
   const { rows } = await db.query(
     `UPDATE benefit_redemptions r SET redeemed_at = NOW()
       FROM experiences e

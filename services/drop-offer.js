@@ -7,6 +7,8 @@ function normalize(value){
  if(!value||typeof value!=='object'||Array.isArray(value))fail('La configuración del Drop no es válida.');
  if(fields.some(k=>!Object.hasOwn(value,k)&&k==='enabled')||typeof value.enabled!=='boolean')fail('Indica si el Drop está habilitado.');
  const d=Object.fromEntries(fields.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
+ // Editorial expiry policy does not change redemption versions or invalidate existing QR codes.
+ if(Object.hasOwn(value,'afterEnd')){if(!['keep','unpublish'].includes(value.afterEnd))fail('Elige si la publicación se mantiene o se retira al finalizar el Drop.');d.afterEnd=value.afterEnd;}
  for(const [k,max] of [['label',120],['details',2000],['url',3000],['privateCode',120]]){if(d[k]!=null&&typeof d[k]!=='string')fail(`Revisa el campo ${k} del Drop.`);d[k]=d[k]?.trim()||'';if(d[k].length>max)fail(`El campo ${k} del Drop es demasiado largo.`);}
  if(!d.enabled)return d;
  if(!links.validDate(d.startsAt)||!links.validDate(d.endsAt)||!d.startsAt||!d.endsAt||Date.parse(d.endsAt)<=Date.parse(d.startsAt))fail('El Drop necesita inicio y fin válidos, con zona horaria, y fin posterior al inicio.');

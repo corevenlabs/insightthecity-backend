@@ -119,6 +119,7 @@ async function replaceIncludes(client, experienceId, includes) {
 }
 
 async function list({ section, publishedOnly, sort, order, start, end, filter } = {}) {
+  await require('./drop-publication-expiry').run();
   const where = ["COALESCE(e.section,'') NOT IN ('guias','guides')"]; // Retired catalog content is never exposed.
   const params = [];
 
@@ -172,6 +173,7 @@ async function list({ section, publishedOnly, sort, order, start, end, filter } 
 }
 
 async function getById(id, connection = db) {
+  await require('./drop-publication-expiry').run(connection);
   const { rows } = await connection.query(`${BASE_SELECT} WHERE e.id = $1 AND COALESCE(e.section,'') NOT IN ('guias','guides')`, [id]);
   return rows[0] || null;
 }
