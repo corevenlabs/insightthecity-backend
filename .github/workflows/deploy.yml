@@ -76,6 +76,7 @@ jobs:
           npm ci --omit=dev
           npm run db:migrate
           node scripts/restore-partner-terms-v1.js
+          node scripts/verify-experience-order.cjs
         env:
           DB_HOST: 127.0.0.1
           DB_PORT: "5432"

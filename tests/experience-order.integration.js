@@ -1,5 +1,5 @@
 const {test,after}=require('node:test'),assert=require('node:assert/strict'),jwt=require('jsonwebtoken');
-if(process.env.DB_HOST!=='127.0.0.1'||process.env.DB_DATABASE!=='itc_order_test')throw Error('Isolated ordering test database required');
+if(process.env.DB_HOST!=='127.0.0.1'||!['itc_order_test','itc_crm_test'].includes(process.env.DB_DATABASE))throw Error('Isolated ordering test database required');
 process.env.JWT_SECRET='local-ordering-test-only';
 const db=require('../config/db'),express=require('express'),service=require('../services/experience-order.service');
 const app=express();app.use(express.json());app.use('/experiences',require('../routes/experiences.routes'));app.use((e,req,res,next)=>res.status(e.status||500).json({message:e.message}));
