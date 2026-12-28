@@ -12,6 +12,7 @@ const admin = requireStaff('admin');
 
 router.get('/', admin, handle(() => campaigns.list()));
 router.get('/audience', admin, handle((req) => campaigns.audience({ audience: req.query.audience, language: req.query.language })));
+router.get('/reach', admin, handle(() => campaigns.reach()));
 router.post('/test', admin, security.limit('push-campaign-test', 20, 3600, security.staff), handle((req) => campaigns.testSend(req.body || {}, req.admin)));
 const automations = require('../services/push-automations.service');
 router.get('/automations', admin, handle(() => automations.settings()));

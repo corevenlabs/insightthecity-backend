@@ -77,6 +77,29 @@ async function audience({ audience: segment = 'all', language = 'all' } = {}) {
   return { eligible: row.eligible, available: row.available, optedIn: totals.opted_in, withDevices: totals.with_devices, frequencyHours: FREQUENCY_HOURS, dailyLimit: DAILY_LIMIT };
 }
 
+// Who can get notifications at all: active accounts with at least one linked phone, per switch and platform.
+// Counts only, for the panel summary.
+async function reach() {
+  const row = (await db.query(`WITH d AS (
+      SELECT user_id, bool_or(platform='ios') AS ios, bool_or(platform='android') AS android, MAX(last_seen_at) AS seen
+      FROM push_tokens GROUP BY user_id)
+    SELECT COUNT(*)::int AS accounts,
+      COUNT(d.user_id)::int AS with_device,
+      COUNT(*) FILTER (WHERE d.ios)::int AS ios,
+      COUNT(*) FILTER (WHERE d.android)::int AS android,
+      COUNT(*) FILTER (WHERE d.seen > NOW()-INTERVAL '30 days')::int AS seen_30_days,
+      COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.is_premium)::int AS members,
+      COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_account_notices)::int AS account_notices,
+      COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_saved_reminders)::int AS saved_reminders,
+      COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_promotions)::int AS promotions,
+      COUNT(*) FILTER (WHERE d.user_id IS NULL AND u.push_promotions)::int AS promotions_without_device
+    FROM users u LEFT JOIN d ON d.user_id=u.id WHERE u.is_active`)).rows[0];
+  return {
+    accounts: row.accounts, withDevice: row.with_device, ios: row.ios, android: row.android, seen30Days: row.seen_30_days, members: row.members,
+    accountNotices: row.account_notices, savedReminders: row.saved_reminders, promotions: row.promotions, promotionsWithoutDevice: row.promotions_without_device,
+  };
+}
+
 const FIELDS = `c.id, c.name, c.automation, c.news_post_id, c.news_expires_at, c.copy, c.url, c.audience, c.language, c.status, c.scheduled_at, c.started_at, c.finished_at,
   c.recipients, c.created_at, c.updated_at,
   (SELECT name FROM admins WHERE id=c.created_by) AS created_by_name,
@@ -314,5 +337,5 @@ async function recordOpen(userId, campaignId) {
 
 module.exports = {
   TITLE_MAX, BODY_MAX, FREQUENCY_HOURS, DAILY_LIMIT, PROMOTIONS_CHANNEL,
-  validate, audience, list, get, create, update, remove, render, testSend, schedule, cancel, start, runDue, recordOpen,
+  validate, audience, reach, list, get, create, update, remove, render, testSend, schedule, cancel, start, runDue, recordOpen,
 };
