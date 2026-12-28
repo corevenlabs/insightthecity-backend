@@ -18,7 +18,9 @@ const {Client}=require('pg');
      COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_saved_reminders)::int AS saved_reminders_on,
      COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_promotions)::int AS promotions_on,
      COUNT(*) FILTER (WHERE u.push_promotions)::int AS promotions_on_any_device_state,
-     COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.is_premium)::int AS members_with_device
+     COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.is_premium)::int AS members_with_device,
+     COUNT(*) FILTER (WHERE u.is_premium)::int AS members_total,
+     (SELECT COUNT(*)::int FROM users WHERE is_premium) AS members_including_inactive
    FROM users u LEFT JOIN d ON d.user_id=u.id WHERE u.is_active`)).rows[0];
   const devices=(await connection.query(`SELECT platform, COUNT(*)::int AS devices FROM push_tokens GROUP BY platform ORDER BY platform`)).rows;
   console.log(JSON.stringify({readOnly:true,checkedAt:new Date().toISOString(),people,devices},null,2));
