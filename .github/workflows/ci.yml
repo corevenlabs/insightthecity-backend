@@ -47,6 +47,8 @@ jobs:
       - run: npm run db:migrate
       - name: Verify featured article schedules without real push, WordPress, or payment calls
         run: node --test tests/featured-news-push.integration.js
+      - name: Count notification reach for the panel
+        run: node --test tests/push-reach.integration.js
 
       - name: Verify administrator ordering without production data
         run: node --test tests/experience-order.integration.js
