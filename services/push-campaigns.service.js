@@ -89,13 +89,14 @@ async function reach() {
       COUNT(*) FILTER (WHERE d.android)::int AS android,
       COUNT(*) FILTER (WHERE d.seen > NOW()-INTERVAL '30 days')::int AS seen_30_days,
       COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.is_premium)::int AS members,
+      COUNT(*) FILTER (WHERE u.is_premium)::int AS members_total,
       COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_account_notices)::int AS account_notices,
       COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_saved_reminders)::int AS saved_reminders,
       COUNT(*) FILTER (WHERE d.user_id IS NOT NULL AND u.push_promotions)::int AS promotions,
       COUNT(*) FILTER (WHERE d.user_id IS NULL AND u.push_promotions)::int AS promotions_without_device
     FROM users u LEFT JOIN d ON d.user_id=u.id WHERE u.is_active`)).rows[0];
   return {
-    accounts: row.accounts, withDevice: row.with_device, ios: row.ios, android: row.android, seen30Days: row.seen_30_days, members: row.members,
+    accounts: row.accounts, withDevice: row.with_device, ios: row.ios, android: row.android, seen30Days: row.seen_30_days, members: row.members, membersTotal: row.members_total,
     accountNotices: row.account_notices, savedReminders: row.saved_reminders, promotions: row.promotions, promotionsWithoutDevice: row.promotions_without_device,
   };
 }

@@ -21,12 +21,12 @@ test('reach counts active accounts with a linked phone, per platform and switch'
     await user('both', { premium: true, promotions: true, saved: true }, ['ios', 'android']);
     await user('ios', { account: false }, ['ios', 'ios']);
     await user('android', { old: true }, ['android']);
-    await user('nodevice', { promotions: true });
+    await user('nodevice', { promotions: true, premium: true });
     await user('inactive', { active: false, promotions: true }, ['ios']);
     const now = await campaigns.reach();
     const diff = Object.fromEntries(Object.keys(now).map((key) => [key, now[key] - before[key]]));
     assert.deepEqual(diff, {
-      accounts: 4, withDevice: 3, ios: 2, android: 2, seen30Days: 2, members: 1,
+      accounts: 4, withDevice: 3, ios: 2, android: 2, seen30Days: 2, members: 1, membersTotal: 2,
       accountNotices: 2, savedReminders: 1, promotions: 1, promotionsWithoutDevice: 1,
     });
   } finally {
