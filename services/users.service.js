@@ -175,6 +175,13 @@ async function listForAdmin({ sort, order, start, end, filter = {} } = {}) {
 
 // Actualiza campos administrables (premium / activo / nombre).
 async function adminUpdate(id, { is_premium, is_active, name }) {
+  if (is_premium !== undefined && Boolean(is_premium)) {
+    const current = (await db.query('SELECT stripe_subscription_id, subscription_status FROM users WHERE id=$1', [id])).rows[0];
+    if (current?.stripe_subscription_id && current.subscription_status
+      && !require('./subscription.service').PREMIUM_STATUSES.has(current.subscription_status)) {
+      throw Object.assign(new Error('La suscripción de Stripe no está vigente. Resuelve el pago antes de activar Premium.'), { status: 409 });
+    }
+  }
   const sets = [];
   const values = [];
 

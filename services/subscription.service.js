@@ -5,8 +5,10 @@ const mailer = require('./mailer.service');
 // Estado de la membresía ITC Club: Stripe es la fuente de verdad y el backend
 // guarda una copia en users. Nunca se activa premium sin verificar con Stripe.
 
-// past_due conserva el acceso mientras Stripe reintenta el cobro.
-const PREMIUM_STATUSES = new Set(['active', 'trialing', 'past_due']);
+// Payment retries do not grant access. Valid free trials still do.
+const PREMIUM_STATUSES = new Set(['active', 'trialing']);
+// An overdue subscription still exists in Stripe: recover it rather than creating another.
+const CURRENT_SUBSCRIPTION_STATUSES = new Set(['active', 'trialing', 'past_due']);
 const SYNC_MAX_AGE_MS = 10 * 60 * 1000;
 
 function idOf(value) {
@@ -110,7 +112,7 @@ async function sendConfirmationOnce(user) {
 }
 async function retryPendingConfirmations() {
   const {rows}=await db.query(`SELECT * FROM users WHERE is_active=true AND is_premium=true
-    AND subscription_status IN ('active','trialing','past_due') AND stripe_subscription_id IS NOT NULL
+    AND subscription_status IN ('active','trialing') AND stripe_subscription_id IS NOT NULL
     AND (subscription_confirmation_sent_for IS DISTINCT FROM stripe_subscription_id
       OR subscription_confirmation_claimed_at<NOW()-INTERVAL '10 minutes')
     AND (subscription_confirmation_retry_at IS NULL OR subscription_confirmation_retry_at<=NOW())
@@ -184,7 +186,7 @@ async function applyFromWebhook(subscription, billing = stripeService) {
   if (!userId) return null;
   const { rows: [existing] } = await db.query('SELECT stripe_subscription_id, subscription_status FROM users WHERE id = $1', [userId]);
   if (existing?.stripe_subscription_id && existing.stripe_subscription_id !== current.id
-    && PREMIUM_STATUSES.has(existing.subscription_status)) return null;
+    && CURRENT_SUBSCRIPTION_STATUSES.has(existing.subscription_status)) return null;
   const user = await applySubscription(userId, current);
   await sendConfirmationOnce(user);
   await notifyMembership(user);
@@ -193,6 +195,7 @@ async function applyFromWebhook(subscription, billing = stripeService) {
 
 module.exports = {
   PREMIUM_STATUSES,
+  CURRENT_SUBSCRIPTION_STATUSES,
   renewalNotice,
   confirmationEmail,
   applySubscription,

@@ -26,6 +26,10 @@ test('webhooks aplican el estado actual en Stripe y no pisan la suscripción act
     await subscriptions.applyFromWebhook({ id: 'sub_B', status: 'active', metadata: { user_id: '7' } }, billing);
     assert.equal(updates.length, 1);
     assert.deepEqual(updates[0].slice(2, 4), ['sub_B', 'past_due']);
+    assert.equal(updates[0][9], false);
+    users[7].subscription_status = 'past_due';
+    assert.equal(await subscriptions.applyFromWebhook({ id: 'sub_A' }, billing), null, 'An overdue current subscription still prevents an old subscription from replacing it');
+    assert.equal(updates.length, 1);
     // Si la actual ya no está activa, una suscripción nueva sí se aplica (volver a suscribirse).
     users[7] = { stripe_subscription_id: 'sub_A', subscription_status: 'canceled' };
     await subscriptions.applyFromWebhook({ id: 'sub_B', metadata: { user_id: '7' } }, billing);
