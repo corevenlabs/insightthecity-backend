@@ -67,3 +67,6 @@ jobs:
         run: |
           node --test tests/membership-payment-access.integration.js
           node --test tests/membership-payment-alert.integration.js
+
+      - name: Verify voluntary promotion choices without sending notifications
+        run: node --test tests/push-consent-choice.integration.js

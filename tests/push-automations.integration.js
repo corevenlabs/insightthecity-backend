@@ -193,7 +193,7 @@ test('content automations remind saved experiences and summarize new ones', asyn
       assert.deepEqual(events.map((e) => [e.preference, e.granted, e.text_version, e.language]).sort(), [
         ['promotions', false, null, 'es'], ['promotions', true, 'push-1', 'es'], ['saved', true, 'push-1', 'es'],
       ]);
-      assert.deepEqual(await preferences(id), { account: false, promotions: false, saved: true, savedSync: false });
+      assert.deepEqual(await preferences(id), { account: false, promotions: false, promotionsChoiceMade: true, saved: true, savedSync: false });
       // The migration runs on every deploy: it must not undo a choice.
       const sql = require('node:fs').readFileSync(require('node:path').join(__dirname, '../database/push-privacy.sql'), 'utf8');
       const untouched = (await db.query("INSERT INTO users(email,name,push_saved_reminders) VALUES('old@push-auto.test','Old',TRUE) RETURNING id")).rows[0].id;
