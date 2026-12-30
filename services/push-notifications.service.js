@@ -162,15 +162,15 @@ async function setPreferences(userId, body = {}) {
     if (key === 'account') { sets.push(`push_account_notices=${value}`); continue; }
     const column = key === 'saved' ? 'push_saved_reminders' : 'push_promotions';
     sets.push(`${column}=${value}`, `${column}_changed_at=${key === 'saved' ? 'NOW()'
-      : `CASE WHEN ${column} IS DISTINCT FROM ${value} THEN NOW() ELSE ${column}_changed_at END`}`);
-    consents.push(`SELECT id, '${key}', ${value}, language FROM previous WHERE ${column} IS DISTINCT FROM ${value}`);
+      : `CASE WHEN ${column} IS DISTINCT FROM ${value} OR ${column}_changed_at IS NULL THEN NOW() ELSE ${column}_changed_at END`}`);
+    consents.push(`SELECT id, '${key}', ${value}, language FROM previous WHERE ${column} IS DISTINCT FROM ${value}${key === 'promotions' ? ' OR push_promotions_changed_at IS NULL' : ''}`);
   }
   if (!sets.length) throw fail('La preferencia debe ser verdadera o falsa');
   const update = `UPDATE users SET ${sets.join(', ')} WHERE id=$1`;
   // One statement: a change and its record are saved together or not at all.
   if (!consents.length) await db.query(update, values);
   else {
-    await db.query(`WITH previous AS (SELECT id, language, push_promotions, push_saved_reminders FROM users WHERE id=$1 FOR UPDATE),
+    await db.query(`WITH previous AS (SELECT id, language, push_promotions, push_promotions_changed_at, push_saved_reminders FROM users WHERE id=$1 FOR UPDATE),
       updated AS (${update} AND EXISTS (SELECT 1 FROM previous) RETURNING id)
       INSERT INTO push_consent_events(user_id, preference, granted, language, text_version)
       SELECT c.id, c.preference, c.granted, c.language, $${values.length + 1}::varchar

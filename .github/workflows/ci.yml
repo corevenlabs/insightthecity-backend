@@ -67,3 +67,9 @@ jobs:
         run: |
           node --test tests/membership-payment-access.integration.js
           node --test tests/membership-payment-alert.integration.js
+
+      - name: Verify voluntary promotion choices without sending notifications
+        run: node --test tests/push-consent-choice.integration.js
+
+      - name: Verify one-time app session reset without changing staff sessions
+        run: node --test tests/app-session-reset.integration.js
