@@ -73,3 +73,6 @@ jobs:
 
       - name: Verify one-time app session reset without changing staff sessions
         run: node --test tests/app-session-reset.integration.js
+
+      - name: Verify a new invitation round preserves refusals and never resets sessions
+        run: node --test tests/city-notice-round.integration.js

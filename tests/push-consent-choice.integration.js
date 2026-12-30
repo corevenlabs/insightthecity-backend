@@ -14,7 +14,7 @@ test('promotional invitation remembers explicit yes and not now, independently o
     for (const language of ['es', 'en', 'pt']) {
       const id = (await db.query('INSERT INTO users(email,name,language) VALUES($1,$2,$3) RETURNING id', [`${language}-${Date.now()}@notice-choice.test`, 'Consent test', language])).rows[0].id;
       ids.push(id);
-      assert.deepEqual(await preferences(id), { account: true, promotions: false, promotionsChoiceMade: false, saved: false, savedSync: false });
+      assert.deepEqual(await preferences(id), { account: true, promotions: false, promotionsChoiceMade: false, cityNoticeRound: 'city-events-2026-12-r2', cityNoticeAnswered: false, saved: false, savedSync: false });
       await push.setPreferences(id, { promotions: false, textVersion: 'city-events-2026-12' });
       assert.equal((await preferences(id)).promotionsChoiceMade, true);
       assert.equal((await preferences(id)).promotions, false);
