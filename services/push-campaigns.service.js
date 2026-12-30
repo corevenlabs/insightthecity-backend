@@ -9,9 +9,10 @@ const TITLE_MAX = 60;
 const BODY_MAX = 180;
 const NAME_MAX = 120;
 const MAX_SCHEDULE_DAYS = 60;
-// Nobody gets more than one campaign in this window, even if several are sent.
-const FREQUENCY_HOURS = 12;
-const DAILY_LIMIT = 2;
+// Legacy audience-response fields: zero means no campaign frequency or daily cap.
+// Consent, recipient filters and per-campaign deduplication still apply.
+const FREQUENCY_HOURS = 0;
+const DAILY_LIMIT = 0;
 const NEWS_AUTOMATIONS = ['featured_ny_news', 'featured_ny_plans'];
 const CLAIM_SIZE = 50;
 const EXPO_BATCH = 100;
@@ -59,17 +60,9 @@ const eligible = (segment, language) => `FROM users u
     AND EXISTS (SELECT 1 FROM push_tokens t WHERE t.user_id=u.id)
     AND (${segment}='all' OR (${segment}='members' AND u.is_premium) OR (${segment}='free' AND NOT u.is_premium))
     AND (${language}='all' OR u.language=${language})`;
-const RECENTLY_NOTIFIED = `EXISTS (SELECT 1 FROM push_messages m WHERE m.user_id=u.id AND m.campaign_id IS NOT NULL
-    AND m.status='sent' AND m.sent_at > NOW()-make_interval(hours=>${FREQUENCY_HOURS}))`;
-
-// Pending recipients reserve a daily slot too, so simultaneous campaigns cannot overbook it.
-const DAILY_FULL = `(SELECT COUNT(*) FROM push_messages m WHERE m.user_id=u.id AND m.campaign_id IS NOT NULL
-  AND (m.status='pending' OR (m.status='sent' AND (m.sent_at AT TIME ZONE 'America/New_York')::date
-    = (NOW() AT TIME ZONE 'America/New_York')::date))) >= ${DAILY_LIMIT}`;
-
 async function audience({ audience: segment = 'all', language = 'all' } = {}) {
   if (!AUDIENCES.has(segment) || !LANGUAGE_FILTERS.has(language)) throw fail('Audiencia no válida');
-  const row = (await db.query(`SELECT COUNT(*)::int AS eligible, COUNT(*) FILTER (WHERE NOT ${RECENTLY_NOTIFIED} AND NOT (${DAILY_FULL}))::int AS available
+  const row = (await db.query(`SELECT COUNT(*)::int AS eligible, COUNT(*)::int AS available
     ${eligible('$1', '$2')}`, [segment, language])).rows[0];
   const totals = (await db.query(`SELECT COUNT(*) FILTER (WHERE push_promotions)::int AS opted_in,
       COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM push_tokens t WHERE t.user_id=users.id))::int AS with_devices
@@ -204,8 +197,7 @@ async function start(id) {
     ), recipients AS (
       INSERT INTO push_messages(user_id, kind, dedupe_key, campaign_id)
       SELECT u.id, 'campaign', 'campaign:' || c.id || ':' || u.id, c.id
-      ${eligible('c.audience', 'c.language').replace('FROM users u', 'FROM c CROSS JOIN users u')} AND NOT (${DAILY_FULL})
-      AND (c.automation IN ('featured_ny_news','featured_ny_plans') OR NOT ${RECENTLY_NOTIFIED})
+      ${eligible('c.audience', 'c.language').replace('FROM users u', 'FROM c CROSS JOIN users u')}
       ON CONFLICT(dedupe_key) DO NOTHING RETURNING 1
     )
     UPDATE push_campaigns p SET status='sending', started_at=NOW(), updated_at=NOW(), recipients=(SELECT COUNT(*) FROM recipients)
