@@ -38,7 +38,7 @@ test('featured web stories use exactly two section slots with durable deduplicat
   await reset();let reads=0;const svc=news.createService({fetchPosts:async()=>{reads++;return[post(102,[58]),post(103,[84])]},translator:translate});
   const results=await Promise.all([svc.queue('featured_ny_news',start),svc.queue('featured_ny_news',start),svc.queue('featured_ny_news',start)]);assert.equal(results.filter(Boolean).length,1);assert.equal(reads,1);assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM push_campaigns')).rows[0].n,1);assert.equal((await store.post(102)).contentHtml,'<p>Contenido original</p>');assert.equal(await svc.queue('featured_ny_news',start),null);
  });
- await t.test('11:00 and 16:00 both deliver despite the manual 12-hour interval, each to its exact article',async()=>{
+ await t.test('11:00 and 16:00 both deliver independently, each to its exact article',async()=>{
   await reset();const svc=service([post(104,[58,84]),post(105,[84],'2026-11-21T20:00:00Z')]);
   const first=await svc.queue('featured_ny_news',start);assert.equal((await deliver(first,svc,start)).stats.sent,2);
   const second=await svc.queue('featured_ny_plans',later);assert.equal(second.post,105,'article 104 cannot repeat across sections');assert.equal((await deliver(second,svc,later)).stats.sent,2);assert.equal(sent.length,4);
@@ -46,13 +46,13 @@ test('featured web stories use exactly two section slots with durable deduplicat
   assert.ok(sent.slice(0,2).every(m=>m.data.url.startsWith('/news-detail?id=104&source=ny-al-dia')));assert.ok(sent.slice(2).every(m=>m.data.url.startsWith('/news-detail?id=105&source=que-hacer')));
   await assert.rejects(()=>campaigns.update(first.campaign,{name:'Unsafe edit'},{}),e=>e.status===409);
  });
- await t.test('daily cap reserves pending recipients under concurrent campaigns',async()=>{
+ await t.test('manual campaigns and both news slots enqueue independently under concurrent workers',async()=>{
   await reset();const svc=service([post(106,[58]),post(107,[84],'2026-11-21T20:00:00Z')]);
   const a=await svc.queue('featured_ny_news',start),b=await svc.queue('featured_ny_plans',later);
   await db.query('UPDATE push_campaigns SET scheduled_at=NOW()');
   const c=(await db.query("INSERT INTO push_campaigns(name,copy,url,status,scheduled_at) VALUES('Manual',$1,'/home','scheduled',NOW()) RETURNING id",[{es:{title:'Manual',body:'Noticia manual'}}])).rows[0];
-  const rows=await Promise.all([campaigns.start(a.campaign),campaigns.start(b.campaign),campaigns.start(c.id)]);assert.equal(rows.reduce((n,r)=>n+r.recipients,0),4,'two recipient slots each for two opted-in accounts');
-  assert.ok((await db.query("SELECT user_id,COUNT(*)::int AS n FROM push_messages WHERE campaign_id IS NOT NULL GROUP BY user_id")).rows.every(r=>r.n<=2));
+  const rows=await Promise.all([campaigns.start(a.campaign),campaigns.start(b.campaign),campaigns.start(c.id)]);assert.equal(rows.reduce((n,r)=>n+r.recipients,0),6,'all three campaigns reach each opted-in account');
+  assert.ok((await db.query("SELECT user_id,COUNT(*)::int AS n FROM push_messages WHERE campaign_id IS NOT NULL GROUP BY user_id")).rows.every(r=>r.n===3));
  });
  await t.test('retries never send outside the original hour, and removed or disabled content is canceled',async()=>{
   for(const reason of ['expired','removed','disabled']){
