@@ -9,6 +9,9 @@ async function handle(event,source){
  if(!subId)return;
  const user=(await db.query('SELECT * FROM users WHERE stripe_subscription_id=$1 AND stripe_billing_source=$2 AND is_active=TRUE',[subId,source])).rows[0];
  if(!user||user.stripe_customer_id!==id(invoice.customer))return;
+ // Invoice events also refresh access, even if the subscription event arrives later.
+ // Retrieve current Stripe state so a delayed failure cannot undo a recovered payment.
+ await require('./subscription.service').applyFromWebhook({id:subId},stripe);
  if(!unpaid(invoice)){
   await db.query('UPDATE membership_payment_alerts SET resolved_at=NOW(),claimed_at=NULL WHERE invoice_id=$1 AND billing_source=$2',[invoice.id,source]);return;
  }

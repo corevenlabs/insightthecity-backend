@@ -101,7 +101,7 @@ test('premium solo se activa con una sesión de Stripe completa del mismo usuari
   }
 });
 
-test('una suscripción cancelada retira premium', async () => {
+test('una suscripción cancelada o con pago pendiente retira premium', async () => {
   const originalQuery = db.query;
   let premium;
   db.query = async (sql, values) => { premium = values[9]; return { rows: [{ id: 1 }] }; };
@@ -109,7 +109,7 @@ test('una suscripción cancelada retira premium', async () => {
     await subscriptions.applySubscription(1, { id: 'sub_1', status: 'canceled', customer: 'cus_1', items: { data: [] } });
     assert.equal(premium, false);
     await subscriptions.applySubscription(1, { id: 'sub_1', status: 'past_due', customer: 'cus_1', items: { data: [] } });
-    assert.equal(premium, true);
+    assert.equal(premium, false);
   } finally {
     db.query = originalQuery;
   }

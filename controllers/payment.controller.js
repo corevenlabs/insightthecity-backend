@@ -47,8 +47,10 @@ async function createSubscription(req, res, next) {
 
         const user = await loadUser(req.user.id);
         if (!user?.is_active) return res.status(403).json({ success: false, message: 'Tu cuenta no está activa.' });
-        if (user.stripe_subscription_id && subscriptions.PREMIUM_STATUSES.has(user.subscription_status)) {
-            return res.status(409).json({ success: false, message: 'Ya tienes una membresía activa.' });
+        if (user.stripe_subscription_id && subscriptions.CURRENT_SUBSCRIPTION_STATUSES.has(user.subscription_status)) {
+            return res.status(409).json({ success: false, message: user.subscription_status === 'past_due'
+                ? 'Tu suscripción tiene un pago pendiente. Resuelve ese pago antes de crear otra membresía.'
+                : 'Ya tienes una membresía activa.' });
         }
 
         if(user.stripe_billing_source==='campaign')return res.status(409).json({success:false,message:'Administra tu membresía desde Mi membresía.'});

@@ -6,6 +6,8 @@ test('failed invoice notices are owned, isolated, deduplicated, retried and skip
  for(const file of ['schema.sql','membership-payment-alerts.sql'])await db.query(fs.readFileSync('database/'+file,'utf8'));
  const user=(await db.query("INSERT INTO users(email,name,stripe_customer_id,stripe_subscription_id,stripe_billing_source) VALUES('payment-alert@example.test','Rafa','cus_alert','sub_alert','campaign') RETURNING *")).rows[0];
  const campaign=require('../services/membership-campaign-stripe.service'),normal=require('../services/stripe.service');
+ const subscriptions=require('../services/subscription.service'),previousSync=subscriptions.applyFromWebhook;
+ subscriptions.applyFromWebhook=async()=>null;
  const old={retrieve:campaign.retrieveInvoice,normal:normal.retrieveInvoice,send:mail.sendEmail};let sends=0,fail=false;
  let invoice={id:'in_notice',parent:{subscription_details:{subscription:'sub_alert'}},customer:'cus_alert',status:'open',amount_remaining:499,currency:'usd',hosted_invoice_url:'https://invoice.stripe.com/i/example'};
  campaign.retrieveInvoice=async()=>invoice;normal.retrieveInvoice=async()=>invoice;mail.sendEmail=async message=>{if(fail)throw Error('SMTP down');sends++;assert.equal(message.to,user.email);assert.match(message.html,/membership-payment-failed-es-v1/);};
@@ -16,5 +18,5 @@ test('failed invoice notices are owned, isolated, deduplicated, retried and skip
  await t.test('replayed events produce one notice per invoice',async()=>{await Promise.all([service.handle(event,'campaign'),service.handle(event,'campaign')]);assert.equal(sends,1);});
  await t.test('SMTP failure remains durable; retry sends after recovery',async()=>{invoice={...invoice,id:'in_retry'};fail=true;await service.handle({...event,data:{object:{id:'in_retry'}}},'campaign');assert.equal(sends,1);await db.query("UPDATE membership_payment_alerts SET retry_at=NOW() WHERE invoice_id='in_retry'");fail=false;await service.retry();assert.equal(sends,2);});
  await t.test('late failure after payment sends nothing and resolves pending notice',async()=>{invoice={...invoice,id:'in_paid'};fail=true;await service.handle({...event,data:{object:{id:'in_paid'}}},'campaign');invoice.status='paid';invoice.amount_remaining=0;fail=false;await service.handle({...event,type:'invoice.paid',data:{object:{id:'in_paid'}}},'campaign');await db.query("UPDATE membership_payment_alerts SET retry_at=NOW() WHERE invoice_id='in_paid'");await service.retry();assert.equal(sends,2);assert.ok((await db.query("SELECT resolved_at FROM membership_payment_alerts WHERE invoice_id='in_paid'")).rows[0].resolved_at);});
- }finally{campaign.retrieveInvoice=old.retrieve;normal.retrieveInvoice=old.normal;mail.sendEmail=old.send;await db.query('DELETE FROM users WHERE id=$1',[user.id]);}
+ }finally{subscriptions.applyFromWebhook=previousSync;campaign.retrieveInvoice=old.retrieve;normal.retrieveInvoice=old.normal;mail.sendEmail=old.send;await db.query('DELETE FROM users WHERE id=$1',[user.id]);}
 });
